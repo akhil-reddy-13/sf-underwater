@@ -2,6 +2,10 @@
 
 A real-physics flood simulator for San Francisco and the coast down to Half Moon Bay. You can raise the sea, summon an atmospheric river, send a tsunami, or paint seawalls, and the water flows over real terrain in real time on your GPU.
 
+**Live: https://sf-underwater.vercel.app**
+
+**Hold the Line** is the game mode. Years tick by and the sea rises, with storm surges, atmospheric rivers and tsunamis along the way. You spend a budget building seawalls where the orange low ground is about to flood. San Francisco falls when 10,000 buildings flood, and your score is the year that happens. The sandbox has scenarios, sea and rain sliders, a cloudburst brush, a water bomb, address search ("your place floods at +X m"), and a cinematic mode for screen recording.
+
 Everything runs client-side in WebGL2, so it's a free static site with no backend and no compute bill.
 
 ## How it works

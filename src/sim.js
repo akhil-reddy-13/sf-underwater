@@ -61,6 +61,8 @@ const WATER_FRAG = HEAD + /* glsl */ `
 uniform sampler2D uTerrain, uWater, uFlux;
 uniform float uDt, uCell, uRain, uDrain, uSea, uWest, uBrushRain;
 uniform vec3 uBrush; // texel x, texel y, radius (texels); radius<=0 = off
+uniform vec3 uBomb;
+uniform float uBombAmt;
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   vec4 t = texelFetch(uTerrain, p, 0);
@@ -82,6 +84,11 @@ void main() {
     }
     h += r * uDt;
     h = max(h - uDrain * uDt, 0.0);
+  }
+  // water bomb: an instant column of water dropped anywhere
+  if (uBomb.z > 0.0) {
+    float d = length(vec2(p) - uBomb.xy) / uBomb.z;
+    h += uBombAmt * max(0.0, 1.0 - d * d);
   }
   h = max(h, 0.0);
 
@@ -228,6 +235,7 @@ export class Sim {
       water: mat(WATER_FRAG, {
         uTerrain: u(null), uWater: u(null), uFlux: u(null), uDt: u(1), uCell: u(this.cell),
         uRain: u(0), uDrain: u(0), uSea: u(0), uWest: u(0), uBrush: u(new THREE.Vector3()), uBrushRain: u(0),
+        uBomb: u(new THREE.Vector3()), uBombAmt: u(0),
       }),
       wall: mat(WALL_FRAG, { uTerrain: u(null), uOrig: u(this.origTex), uBrush: u(new THREE.Vector3()), uAmount: u(0), uMaxAbove: u(8) }),
       copy: mat(COPY_FRAG, { uSrc: u(null) }),
@@ -300,6 +308,8 @@ export class Sim {
     wu.uDt.value = dt; wu.uRain.value = o.rain; wu.uDrain.value = o.drain; wu.uSea.value = o.sea; wu.uWest.value = o.west;
     if (o.brush) { wu.uBrush.value.set(o.brush.x, o.brush.y, o.brush.r); wu.uBrushRain.value = o.brush.rain; }
     else wu.uBrush.value.set(0, 0, 0);
+    if (o.bomb) { wu.uBomb.value.set(o.bomb.x, o.bomb.y, o.bomb.r); wu.uBombAmt.value = o.bomb.amt; }
+    else wu.uBomb.value.set(0, 0, 0);
     this.pass(this.m.water, this.water[1]);
     [this.water[0], this.water[1]] = [this.water[1], this.water[0]];
     this.time += dt;

@@ -142,6 +142,7 @@ async function main() {
   };
   const wallCPU = (cx, cy, r, amount) => {
     const r0 = Math.ceil(r);
+    let cost = 0;
     for (let y = Math.max(0, Math.floor(cy - r0)); y <= Math.min(H - 1, cy + r0); y++) {
       for (let x = Math.max(0, Math.floor(cx - r0)); x <= Math.min(W - 1, cx + r0); x++) {
         const d = Math.hypot(x - cx, y - cy) / r;
@@ -150,9 +151,12 @@ async function main() {
         const k = 1 - t * t * (3 - 2 * t);
         const i = y * W + x;
         const target = Math.max(orig[i], 0) + 8;
+        const before = ground[i];
         ground[i] = Math.min(ground[i] + amount * k, Math.max(target, ground[i]));
+        cost += ground[i] - before;
       }
     }
+    return cost; // cell-metres of wall added
   };
 
   /** sea-level rise (m above today's high tide) at which the sea reaches this cell, ignoring seawalls */
@@ -268,17 +272,24 @@ async function main() {
   const hints = {
     look: 'Drag to orbit, right-drag to pan, scroll to zoom.',
     rain: 'Click and drag to dump a cloudburst exactly where you want it.',
-    wall: 'Click and drag to build a seawall up to 8 m tall. Can you save the Marina?',
+    wall: 'Drag along the shore to build a seawall up to 8 m tall. Zoom in for thinner walls.',
+    bomb: 'Click anywhere to drop a 20 m column of water. Pure chaos.',
   };
-  for (const b of $('tools').children) {
-    b.onclick = () => {
-      state.tool = b.dataset.tool;
-      for (const c of $('tools').children) c.classList.toggle('on', c === b);
-      $('toolHint').textContent = hints[state.tool];
-      document.body.classList.remove('tool-rain', 'tool-wall');
-      if (state.tool !== 'look') document.body.classList.add('tool-' + state.tool);
-    };
+  function selectTool(name) {
+    state.tool = name;
+    for (const c of $('tools').children) c.classList.toggle('on', c.dataset.tool === name);
+    $('toolHint').textContent = hints[name];
+    document.body.classList.remove('tool-rain', 'tool-wall', 'tool-bomb');
+    if (name !== 'look') document.body.classList.add('tool-' + name);
   }
+  for (const b of $('tools').children) b.onclick = () => selectTool(b.dataset.tool);
+  window.addEventListener('keydown', (e) => {
+    if (e.target.closest && e.target.closest('input, textarea')) return;
+    const map = { 1: 'look', 2: 'wall', 3: 'rain', 4: 'bomb' };
+    const t = map[e.key];
+    if (t && !(state.game && (t === 'rain' || t === 'bomb'))) selectTool(t);
+    if (e.key === ' ' && state.started) { e.preventDefault(); $('pauseBtn').click(); }
+  });
 
   // settings
   $('speed').oninput = (e) => { state.speed = +e.target.value; setRangeFill(e.target); };
@@ -334,6 +345,11 @@ async function main() {
   }
   canvas.addEventListener('pointerdown', (e) => {
     updatePointer(e);
+    if (state.tool === 'bomb' && e.button === 0) {
+      const t = world.pick(pointer.ndc.x, pointer.ndc.y, heightAt);
+      if (t) { state.pendingBomb = t; sound.ensure(); sound.rumble(); }
+      return;
+    }
     if (state.tool !== 'look' && e.button === 0) {
       pointer.down = true;
       world.controls.enabled = false;
@@ -498,6 +514,144 @@ async function main() {
     }, 'image/png');
   }
 
+  // game: Hold the Line ------------------------------------------------------------------
+  const GAME = { LOSE: 10000, START: 400, INCOME: 80, SEC_PER_YEAR: 480, COST: 0.05 };
+  let game = { budget: 0 };
+  const seaForYear = (y) => 2.0 * Math.pow(Math.max(0, (y - 2025) / 75), 1.7);
+  const money = (m) => (m >= 1000 ? `$${(m / 1000).toFixed(2)}B` : `$${Math.max(0, Math.round(m))}M`);
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  let bestYear = 0;
+  try { bestYear = +localStorage.getItem('sfu-best') || 0; } catch { /* storage blocked */ }
+
+  function banner(msg, kind = '') {
+    const b = $('banner');
+    b.textContent = msg;
+    b.className = 'banner show ' + kind;
+    clearTimeout(banner._t);
+    banner._t = setTimeout(() => b.classList.remove('show'), 3200);
+  }
+
+  function startGame() {
+    stopCine();
+    sim.reset(DATUM); ground.set(orig); state.tsunami = null;
+    setSea(0); setRain(0); markScenario('custom');
+    state.paused = false; $('pauseBtn').textContent = 'Pause';
+    game = {
+      t0: sim.time, year: 2025, lastYear: 2025, budget: GAME.START, spent: 0, over: false, peak: 0,
+      nextStorm: 2025 + rnd(5, 9), storm: null, nextTsunami: 2025 + rnd(30, 55), tsunamiWarned: false,
+      milestones: new Set(), brokeWarned: false,
+    };
+    state.game = true;
+    document.body.classList.add('game');
+    $('over').classList.add('hidden');
+    selectTool('wall');
+    world.home();
+    setTimeout(() => banner('2025. The sea is rising. Orange ground floods first. Wall it off!', 'info'), 300);
+    sound.ensure();
+  }
+
+  function endGame() {
+    state.game = false;
+    document.body.classList.remove('game');
+    world.uniforms.uRisk.value = -100;
+    setRain(0);
+    selectTool('look');
+  }
+
+  function gameTick() {
+    if (game.over) return;
+    const y = 2025 + (sim.time - game.t0) / GAME.SEC_PER_YEAR;
+    game.year = y;
+    // yearly income, scaled by how much of the city is still dry
+    while (Math.floor(y) > game.lastYear) {
+      game.lastYear++;
+      const health = 1 - Math.min(1, (lastStats ? lastStats.buildings : 0) / GAME.LOSE);
+      game.budget += GAME.INCOME * (0.5 + 0.5 * health);
+      if (game.budget > 0) game.brokeWarned = false;
+    }
+    // storms: king tide + surge + atmospheric river, getting nastier over time
+    if (!game.storm && y >= game.nextStorm - 1.2 && !game.stormWarned) {
+      game.stormWarned = true;
+      banner('⚠ Winter storm incoming: storm surge + atmospheric river');
+    }
+    if (!game.storm && y >= game.nextStorm) {
+      const k = Math.min(1, (y - 2025) / 120);
+      game.storm = { y0: y, len: rnd(1.6, 2.6), surge: rnd(0.6, 1.0) + 0.8 * k, rain: rnd(25, 45) + 40 * k };
+    }
+    let surge = 0, rain = 0;
+    if (game.storm) {
+      const st = game.storm, e = (y - st.y0) / st.len;
+      if (e >= 1) {
+        game.storm = null; game.stormWarned = false;
+        game.nextStorm = y + rnd(6, 11) * (y > 2100 ? 0.7 : 1);
+      } else {
+        const env = Math.sin(Math.PI * e);
+        surge = st.surge * env; rain = st.rain * env;
+      }
+    }
+    // tsunami: warned ahead, then the wave
+    if (!game.tsunamiWarned && y >= game.nextTsunami - 1.5) {
+      game.tsunamiWarned = true;
+      banner('🌊 TSUNAMI WARNING: a wave is coming from the Pacific');
+      sound.rumble();
+    }
+    if (game.tsunamiWarned && y >= game.nextTsunami) {
+      state.tsunamiAmp = Math.round(rnd(5, 9) + Math.min(6, (y - 2025) / 25));
+      state.tsunami = { t0: sim.time, amp: state.tsunamiAmp };
+      game.nextTsunami = y + rnd(35, 60);
+      game.tsunamiWarned = false;
+    }
+    setSea(Math.round((seaForYear(y) + surge) * 100) / 100);
+    if (Math.abs(rain - state.rain) > 0.5) setRain(Math.round(rain));
+    world.uniforms.uRisk.value = sim.sea + 1.2;
+
+    for (const [yr, msg] of [[2050, 'Mid-century. Still standing.'], [2100, 'You made it to 2100! The sea is 2 m higher.'], [2150, '2150. Legendary.'], [2200, '2200. Is this even possible?']]) {
+      if (y >= yr && !game.milestones.has(yr)) { game.milestones.add(yr); banner(msg, 'good'); }
+    }
+
+    $('gYear').textContent = Math.floor(y);
+    $('gSea').textContent = surge > 0.05 ? `⚠ storm surge +${surge.toFixed(1)} m` : `sea +${seaForYear(y).toFixed(2)} m`;
+    $('gBudget').textContent = money(game.budget);
+    $('gBudget').classList.toggle('broke', game.budget <= 0);
+  }
+
+  function gameStats(st) {
+    if (game.over) return;
+    const b = Math.round(st.buildings);
+    game.peak = Math.max(game.peak, b);
+    $('gDmg').textContent = `${fmt.format(b)} / 10k buildings`;
+    $('gBar').style.width = Math.min(100, b / GAME.LOSE * 100) + '%';
+    if (b >= GAME.LOSE) gameOver(st);
+  }
+
+  function gameOver(st) {
+    game.over = true;
+    const yr = Math.floor(game.year);
+    const isBest = yr > bestYear;
+    if (isBest) { bestYear = yr; try { localStorage.setItem('sfu-best', String(yr)); } catch { /* ignore */ } }
+    $('overKicker').textContent = isBest ? 'NEW BEST' : 'GAME OVER';
+    $('overTitle').textContent = `San Francisco fell in ${yr}`;
+    $('overSub').textContent = `You held back the sea for ${yr - 2025} years. ${fmt.format(GAME.LOSE)} buildings flooded with the sea ${seaForYear(game.year).toFixed(1)} m higher than today.${bestYear && !isBest ? ` Your best: ${bestYear}.` : ''}`;
+    $('overStats').innerHTML = `<div><b>${yr}</b><span>year it fell</span></div><div><b>${money(game.spent)}</b><span>spent on walls</span></div><div><b>${st.floodedKm2.toFixed(1)} km²</b><span>underwater</span></div>`;
+    setTimeout(() => { $('over').classList.remove('hidden'); }, 1400);
+    banner('The city has fallen.');
+  }
+
+  $('playBtn').onclick = startGame;
+  $('gQuit').onclick = () => { endGame(); toast('Back to sandbox. The water stays where it is.'); };
+  $('againBtn').onclick = startGame;
+  $('overSandbox').onclick = () => { $('over').classList.add('hidden'); endGame(); };
+  $('overShare').onclick = async () => {
+    const yr = Math.floor(game.year);
+    const text = `I held back the sea in San Francisco until ${yr}. How long can you last? 🌊`;
+    const url = location.origin + location.pathname;
+    try {
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) { await navigator.share({ title: 'SF Underwater', text, url }); return; }
+      await navigator.clipboard.writeText(`${text} ${url}`);
+      toast('Copied! Paste it in the group chat.');
+    } catch { toast(url); }
+  };
+
   // resize ----------------------------------------------------------------------------
   let uiRects = [];
   const measureUI = () => {
@@ -560,13 +714,24 @@ async function main() {
     const r = brushRadius();
     if (tex && state.tool !== 'look') world.uniforms.uCursor.value.set(tex[0], tex[1], r, state.tool === 'rain' ? 1 : 2);
     else world.uniforms.uCursor.value.set(0, 0, 0, 0);
+    if (tex && state.tool === 'bomb') world.uniforms.uCursor.value.set(tex[0], tex[1], Math.max(4, r * 0.7), 1);
+    if (state.game && tex && state.tool === 'wall') world.uniforms.uCursor.value.set(tex[0], tex[1], Math.max(1.6, Math.min(5, r * 0.4)), 2);
     if (pointer.down && tex) {
       if (state.tool === 'rain') brush = { x: tex[0], y: tex[1], r, rain: 3000 * MMH };
       if (state.tool === 'wall') {
         const amt = 14 * dtReal;
-        sim.wall(tex[0], tex[1], Math.max(2, r * 0.5), amt);
-        wallCPU(tex[0], tex[1], Math.max(2, r * 0.5), amt);
+        const wr = state.game ? Math.max(1.6, Math.min(5, r * 0.4)) : Math.max(2, r * 0.5);
+        if (!state.game || game.budget > 0) {
+          sim.wall(tex[0], tex[1], wr, amt);
+          const cost = wallCPU(tex[0], tex[1], wr, amt);
+          if (state.game) { game.budget -= cost * GAME.COST; game.spent += cost * GAME.COST; }
+        } else if (!game.brokeWarned) { game.brokeWarned = true; banner('Out of money. More arrives every year.', 'info'); }
       }
+    }
+    let bomb = null;
+    if (state.pendingBomb) {
+      bomb = { x: state.pendingBomb[0], y: state.pendingBomb[1], r: Math.max(4, r * 0.7), amt: 20 };
+      state.pendingBomb = null;
     }
 
     if (!state.paused && state.started) {
@@ -577,8 +742,9 @@ async function main() {
         const d = DATUM + state.seaTarget - sim.sea;
         sim.sea += Math.sign(d) * Math.min(Math.abs(d), (state.cine ? 0.2 : 0.035) * dt);
         const west = sim.sea + tsunamiLevel();
-        sim.step(dt, { rain: state.rain * MMH, drain: state.drain * MMH, sea: sim.sea, west, brush });
+        sim.step(dt, { rain: state.rain * MMH, drain: state.drain * MMH, sea: sim.sea, west, brush, bomb: i === 0 ? bomb : null });
       }
+      if (state.game) gameTick();
       simRate = simRate * 0.95 + (runSteps * dt / Math.max(dtReal, 1e-3)) * 0.05;
     }
 
@@ -619,6 +785,7 @@ async function main() {
       $('stFlood').parentElement.classList.toggle('hot', lastStats.floodedKm2 > 0.5);
       $('stBld').parentElement.classList.toggle('hot', lastStats.buildings > 50);
       $('stTime').textContent = fmtDuration(sim.time);
+      if (state.game) gameStats(lastStats);
       const slow = state.tsunami && sim.time - state.tsunami.t0 < 1500;
       $('stSpeed').textContent = state.paused ? 'paused' : `simulated · ${fmt.format(Math.round(simRate))}× real time${slow ? ' (slow-mo)' : ''}`;
     }
@@ -670,15 +837,21 @@ async function main() {
   $('loadTxt').textContent = 'Ready.';
   const start = $('startBtn');
   start.disabled = false;
-  start.textContent = 'Drown the city';
-  start.onclick = () => {
+  start.textContent = 'Play: Hold the Line';
+  const closeIntro = () => {
     state.started = true;
     $('intro').classList.add('fade');
     setTimeout(() => $('intro').classList.add('hidden'), 500);
     sound.ensure();
   };
-  if (new URLSearchParams(location.search).has('autostart')) start.onclick();
-  window.__sf = { sim, world, state, applyScenario, setSea, setRain };
+  start.onclick = () => { closeIntro(); startGame(); };
+  const sb = $('sandboxBtn');
+  sb.disabled = false;
+  sb.onclick = closeIntro;
+  // shared links with a scenario/pin open straight into the sandbox
+  if (location.hash.length > 1) { start.textContent = 'Open the shared flood'; start.onclick = closeIntro; sb.textContent = 'Or play Hold the Line'; sb.onclick = () => { closeIntro(); startGame(); }; }
+  if (new URLSearchParams(location.search).has('autostart')) closeIntro();
+  window.__sf = { sim, world, state, applyScenario, setSea, setRain, startGame, get game() { return game; } };
   requestAnimationFrame(loop);
 }
 

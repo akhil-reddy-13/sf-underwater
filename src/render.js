@@ -59,7 +59,8 @@ uniform sampler2D uMap;
 uniform float uTime, uStorm, uFlash, uCell, uWetGround;
 uniform vec3 uSun, uSky, uFog;
 uniform vec4 uCursor; // texel x, y, radius, mode(0 none, 1 rain, 2 wall)
-uniform float uFogNear, uFogFar, uDebug;
+uniform float uFogNear, uFogFar, uDebug, uRisk;
+uniform sampler2D uSpill;
 varying vec2 vSt;
 varying vec3 vWorld;
 
@@ -77,6 +78,15 @@ void main() {
   // land: baked hillshade; dim + wet-look in storms
   vec3 col = land;
   col *= mix(1.0, 0.82, uWetGround * (1.0 - step(0.5, t.a)));
+
+  // game: low ground that the sea will reach soon glows orange
+  if (uRisk > -50.0 && t.a < 0.5 && h < uWetMin + 0.05) {
+    float sp = texelFetch(uSpill, clamp(ivec2(floor(c + 0.5)), ivec2(0), uGrid - 1), 0).r;
+    if (sp < uRisk && sp > ground - 0.5) {
+      float near = 1.0 - smoothstep(0.0, 1.2, sp - (uRisk - 1.2));
+      col = mix(col, vec3(1.0, 0.52, 0.16), (0.3 + 0.12 * sin(uTime * 3.0)) * (0.5 + 0.5 * near));
+    }
+  }
 
   // ---- water ----
   float wet = smoothstep(uWetMin, uWetMin + 0.2, h);
@@ -247,8 +257,12 @@ export class World {
       uTime: u(0), uStorm: u(0), uFlash: u(0), uCell: u(grid.cell), uWetGround: u(0), uSea: u(0), uSurgeExag: u(3.0),
       uSun: u(new THREE.Vector3(-0.5, 0.75, -0.45)), uSky: u(new THREE.Vector3(0.72, 0.82, 0.92)),
       uFog: u(new THREE.Vector3(0.07, 0.09, 0.12)), uFogNear: u(60), uFogFar: u(160),
-      uCursor: u(new THREE.Vector4()), uDebug: u(0),
+      uCursor: u(new THREE.Vector4()), uDebug: u(0), uRisk: u(-100), uSpill: u(null),
     };
+
+    const spillTex = new THREE.DataTexture(grid.spill, grid.w, grid.h, THREE.RedFormat, THREE.FloatType);
+    spillTex.needsUpdate = true;
+    this.uniforms.uSpill.value = spillTex;
 
     // terrain mesh at sim resolution (half on small screens)
     const mobile = Math.min(window.innerWidth, window.innerHeight) < 600 || /Mobi|Android/i.test(navigator.userAgent);
