@@ -1,0 +1,19 @@
+{
+  "name": "sf-underwater",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "data": "python3 scripts/fetch_terrain.py && python3 scripts/fetch_osm.py && python3 scripts/build_assets.py"
+  },
+  "type": "module",
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "vite": "^6.4.6"
+  },
+  "private": true
+}

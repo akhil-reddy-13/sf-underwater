@@ -1,0 +1,35 @@
+// Landmarks shown as live labels. kind: 'spot' gets a dry/underwater status.
+export const PLACES = [
+  { name: 'Golden Gate Bridge', lat: 37.8199, lon: -122.4783, kind: 'info' },
+  { name: 'Marina District', lat: 37.8037, lon: -122.4368, kind: 'spot' },
+  { name: "Fisherman's Wharf", lat: 37.8080, lon: -122.4177, kind: 'spot' },
+  { name: 'Ferry Building', lat: 37.7955, lon: -122.3937, kind: 'spot' },
+  { name: 'Salesforce Tower', lat: 37.7897, lon: -122.3972, kind: 'spot' },
+  { name: 'Oracle Park', lat: 37.7786, lon: -122.3893, kind: 'spot' },
+  { name: 'Mission Bay', lat: 37.7700, lon: -122.3920, kind: 'spot' },
+  { name: 'The Mission', lat: 37.7599, lon: -122.4148, kind: 'spot' },
+  { name: 'Twin Peaks', lat: 37.7544, lon: -122.4477, kind: 'spot' },
+  { name: 'Golden Gate Park', lat: 37.7694, lon: -122.4862, kind: 'spot' },
+  { name: 'Ocean Beach', lat: 37.7594, lon: -122.5095, kind: 'spot' },
+  { name: 'Treasure Island', lat: 37.8235, lon: -122.3706, kind: 'spot' },
+  { name: 'Hunters Point', lat: 37.7270, lon: -122.3750, kind: 'spot' },
+  { name: 'Lake Merced', lat: 37.7210, lon: -122.4930, kind: 'info' },
+  { name: 'Daly City', lat: 37.6879, lon: -122.4702, kind: 'spot' },
+  { name: 'San Bruno Mtn', lat: 37.6880, lon: -122.4350, kind: 'spot' },
+  { name: 'SFO', lat: 37.6213, lon: -122.3790, kind: 'spot' },
+  { name: 'Pacifica Pier', lat: 37.6331, lon: -122.4930, kind: 'spot' },
+  { name: 'Linda Mar', lat: 37.5955, lon: -122.5010, kind: 'spot' },
+  { name: 'Pillar Point Harbor', lat: 37.5022, lon: -122.4823, kind: 'spot' },
+  { name: 'Half Moon Bay', lat: 37.4636, lon: -122.4286, kind: 'spot' },
+];
+
+export const SCENARIOS = [
+  { id: 'today', name: 'Today', sea: 0, rain: 0, blurb: "An ordinary high tide on a clear day. This is the baseline everything else is measured from." },
+  { id: 'storm', name: 'King tide + storm', sea: 0.8, rain: 30, blurb: 'The winter combo that floods Pacifica and Half Moon Bay: a king tide plus storm surge (roughly 0.8 m above a normal high tide) while an atmospheric river dumps 30 mm of rain an hour.' },
+  { id: '2100', name: '2100, worst case', sea: 2, rain: 0, blurb: "About 2 m of sea level rise: near California's high-end projection for San Francisco by 2100." },
+  { id: 'wais', name: 'West Antarctica melts', sea: 3.3, rain: 0, blurb: 'The West Antarctic Ice Sheet holds about 3.3 m of global sea level. It is the one scientists worry about.' },
+  { id: 'greenland', name: 'Greenland melts', sea: 7.4, rain: 0, blurb: "Greenland's ice sheet holds about 7.4 m of sea level." },
+  { id: 'deluge', name: 'Biblical rain', sea: 0, rain: 120, blurb: '120 mm of rain an hour, nonstop. Watch the creeks and valleys light up and drain to the sea.' },
+  { id: 'tsunami', name: '10 m tsunami', sea: 0, rain: 0, tsunami: 10, blurb: 'A hypothetical 10 m wave rolls in from the Pacific. Watch it hit Ocean Beach and Pacifica.' },
+  { id: 'allice', name: 'All the ice melts', sea: 70, rain: 0, blurb: 'If every glacier and ice sheet on Earth melted: about 70 m. San Francisco becomes an archipelago.' },
+];

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>SF Underwater</title>
+  <meta name="description" content="Drown San Francisco. Real elevation data and real water physics, running live in your browser: raise the sea, summon a storm, send a tsunami." />
+  <meta property="og:title" content="SF Underwater" />
+  <meta property="og:description" content="Raise the sea, summon a storm, send a tsunami. Real terrain and real water physics, live in your browser." />
+  <meta property="og:image" content="/og.jpg" />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="theme-color" content="#0b0f14" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <canvas id="gl"></canvas>
+  <div id="labels"></div>
+  <div id="flash"></div>
+
+  <header class="brand">
+    <div class="logo">SF<span>UNDER</span>WATER</div>
+    <div class="tag">Real terrain · real water physics · live on your GPU</div>
+  </header>
+
+  <div class="search">
+    <input id="search" type="search" placeholder="Will my place flood? Search an address" autocomplete="off" spellcheck="false" />
+    <div id="results" class="results"></div>
+  </div>
+
+  <aside class="panel" id="panel">
+    <button class="sheet-toggle" id="sheetToggle" aria-label="Toggle controls"><span></span></button>
+    <section>
+      <h3>Scenarios</h3>
+      <div class="chips" id="scenarios"></div>
+      <p class="blurb" id="blurb"></p>
+    </section>
+
+    <section>
+      <div class="row"><h3>Sea level</h3><div class="readout"><b id="seaVal">+0.0 m</b><small id="seaFt">0 ft</small></div></div>
+      <input type="range" id="sea" min="0" max="1000" value="0" />
+      <div class="ticks"><span>today</span><span>+5 m</span><span>+20 m</span><span>+80 m</span></div>
+    </section>
+
+    <section>
+      <div class="row"><h3>Rain</h3><div class="readout"><b id="rainVal">0 mm/h</b><small id="rainLbl">clear</small></div></div>
+      <input type="range" id="rain" min="0" max="150" value="0" />
+    </section>
+
+    <section class="buttons">
+      <button class="big" id="tsunamiBtn">Send a tsunami <span id="tsuAmp">10 m</span></button>
+      <input type="range" id="tsunami" min="2" max="30" value="10" title="Wave height" />
+    </section>
+
+    <section>
+      <h3>Your hands</h3>
+      <div class="seg" id="tools">
+        <button data-tool="look" class="on">Look</button>
+        <button data-tool="rain">Rain brush</button>
+        <button data-tool="wall">Seawall</button>
+      </div>
+      <p class="hint" id="toolHint">Drag to orbit, right-drag to pan, scroll to zoom.</p>
+    </section>
+
+    <details>
+      <summary>Settings</summary>
+      <label class="set">Sim speed <input type="range" id="speed" min="1" max="40" value="16" /></label>
+      <label class="set">Vertical exaggeration <input type="range" id="exag" min="10" max="60" value="22" /></label>
+      <label class="set">Ground soaks up (mm/h) <input type="range" id="drain" min="0" max="40" value="8" /><output id="drainVal">8</output></label>
+      <label class="check"><input type="checkbox" id="labelsOn" checked /> Place labels</label>
+      <label class="check"><input type="checkbox" id="soundOn" checked /> Sound</label>
+    </details>
+
+    <div class="actions">
+      <button id="resetBtn">Reset</button>
+      <button id="pauseBtn">Pause</button>
+      <button id="shotBtn">Screenshot</button>
+      <button id="shareBtn" class="primary">Share link</button>
+      <button id="cineBtn" class="wide">▶ Cinematic: watch SF drown (for screen recording)</button>
+    </div>
+    <button class="about-link" id="aboutBtn">How this works and data sources</button>
+  </aside>
+
+  <div class="hud" id="hud">
+    <div class="stat"><b id="stFlood">0.0</b><span>km² of land underwater</span></div>
+    <div class="stat"><b id="stBld">0</b><span>buildings flooded</span></div>
+    <div class="stat small"><b id="stTime">0 min</b><span id="stSpeed">simulated</span></div>
+  </div>
+
+  <div class="cine-hud" id="cineHud"><b id="cineSea">+0 m</b><span id="cineSub">sea level rise</span><small>Esc to exit</small></div>
+  <div class="tip" id="tip"></div>
+  <div class="toast" id="toast"></div>
+
+  <div class="modal" id="intro">
+    <div class="card">
+      <div class="logo big">SF<span>UNDER</span>WATER</div>
+      <p class="lede">Pacifica and Half Moon Bay keep flooding. Every winter storm, every king tide, the water gets a little closer.</p>
+      <p>So how much would it take to put <b>San Francisco</b> underwater?</p>
+      <p class="sub">This is a real-physics flood simulator. The terrain is real elevation and seafloor data, with <span id="bldCount">thousands of</span> buildings from OpenStreetMap. Every frame, your GPU solves the shallow-water equations on 1.2 million cells. Raise the sea, summon a storm, send a tsunami, build a seawall. Then see what happens.</p>
+      <div class="loading" id="loading"><div class="bar"><i id="loadBar"></i></div><span id="loadTxt">Loading terrain…</span></div>
+      <button class="big primary" id="startBtn" disabled>Loading…</button>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="about">
+    <div class="card scroll">
+      <button class="x" id="aboutClose" aria-label="Close">×</button>
+      <h2>How this works</h2>
+      <p><b>The water is simulated, not painted on.</b> The map is a grid of about 816 × 1,545 cells, each roughly 30 m across. Each step, every cell exchanges water with its neighbours according to the height difference between them, using a depth-aware "virtual pipes" form of the shallow-water equations with bed friction. Waves travel at √(g·depth), water pools in low ground, and floods squeeze through gaps in the hills. It all runs in WebGL shaders, on your device.</p>
+      <p><b>Sea level</b> is held at the map edges (the Pacific and the Bay). When you raise it, the water has to physically flow in, so you can watch it pour through the Golden Gate and creep up Mission Creek. <b>Rain</b> falls on land and runs downhill; the "ground soaks up" setting stands in for soil and storm drains.</p>
+      <h3>Data</h3>
+      <ul>
+        <li>Elevation and bathymetry: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a> (Mapzen; sources include USGS 3DEP, NOAA and GEBCO), averaged to ~30 m.</li>
+        <li>Streets, buildings and parks: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, ODbL.</li>
+        <li>Address search: <a href="https://photon.komoot.io" target="_blank" rel="noopener">Photon</a> by komoot (your search text is sent to it).</li>
+      </ul>
+      <h3>Honest caveats</h3>
+      <ul>
+        <li>This is a toy model for intuition, <b>not a hazard map</b>. For real planning, see <a href="https://coast.noaa.gov/slr/" target="_blank" rel="noopener">NOAA's Sea Level Rise Viewer</a> and <a href="https://ourcoastourfuture.org" target="_blank" rel="noopener">Our Coast, Our Future</a>.</li>
+        <li>At 30 m resolution, small levees, seawalls and culverts are smoothed out, and there are no pumps or real sewers. Areas behind levees that sit below sea level start dry.</li>
+        <li>Sea level on the slider is measured from today's average high tide (MHHW, about 0.8 m above mean sea level at the Golden Gate). That's how NOAA's maps do it too. Elevations in the tooltip are above mean sea level.</li>
+        <li>The sim treats ocean deeper than 30 m as 30 m deep so it can run in real time. That mostly affects tsunami speed offshore.</li>
+        <li>Scenario numbers are rounded, ballpark figures.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="nogl hidden" id="nogl">
+    <div class="card"><h2>Your browser can't run this one</h2><p>SF Underwater needs WebGL 2 with float textures. Try a recent Chrome, Edge, Firefox or Safari on a laptop or a recent phone.</p></div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
